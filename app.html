@@ -902,7 +902,7 @@ async function carregarProntidao(sbUrl,sbKey,h){
     q('treinamentos_nsp',`hospital_id=eq.${h.id}&data=gte.${atras(370)}&select=*`),
     q('indicadores_dsm',`hospital_id=eq.${h.id}&mes=gte.${atras(400)}&select=mes`),
     q('semestres_dsm',`hospital_id=eq.${h.id}&order=ano.desc,semestre.desc&limit=4&select=*`),
-    q('notifications',`hospital_id=eq.${h.id}&is_test=neq.true&created_at=gte.${atras(370)}&select=id,notification_type,gravidade,patient_outcome,event_subtype,rca_gerado,notivisa_enviado,created_at,event_date`),
+    q('notifications',`hospital_id=eq.${h.id}&is_test=neq.true&created_at=gte.${atras(370)}&select=id,hospital_id,notification_type,gravidade,patient_outcome,event_subtype,rca_gerado,notivisa_enviado,created_at,event_date`),
     q('plano_acoes',`hospital_id=eq.${h.id}&select=id,status,prazo,concluido_em,efetividade_verificada`),
     q('saq_respostas',`hospital_id=eq.${h.id}&created_at=gte.${atras(730)}&select=id`),
   ]);
@@ -6112,11 +6112,11 @@ function GestorPendenciasSubnucleos({sbUrl,sbKey,hospital,onAbrirSub,showToast})
     setCarregando(true);
     const mIni=faixa.ini.slice(0,7), mFim=faixa.fim.slice(0,7);
     Promise.all([
-      sbSelect(sbUrl,sbKey,'notifications',`hospital_id=eq.${h.id}&is_test=neq.true&notification_type=in.(seguranca_paciente,ccih)&select=id,notification_type,patient_outcome,gravidade,event_subtype,occurrence_subtype,infection_topography,rca_gerado,is_test,event_date,created_at&limit=5000`).catch(()=>[]),
+      sbSelect(sbUrl,sbKey,'notifications',`hospital_id=eq.${h.id}&is_test=neq.true&notification_type=in.(seguranca_paciente,ccih)&select=id,hospital_id,notification_type,patient_outcome,gravidade,event_subtype,occurrence_subtype,infection_topography,rca_gerado,is_test,event_date,created_at&limit=5000`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'protocolos',`hospital_id=eq.${h.id}&select=nome,aprovado_em,proxima_revisao`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'indicadores_dsm',`hospital_id=eq.${h.id}&mes=gte.${faixa.ini}&mes=lte.${faixa.fim}&select=*`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'indicadores_mensais',`hospital_id=eq.${h.id}&mes_ref=gte.${mIni}&mes_ref=lte.${mFim}&select=mes_ref,pd_setores`).catch(()=>[]),
-      sbSelect(sbUrl,sbKey,'treinamentos_nsp',`hospital_id=eq.${h.id}&select=subnucleo,tipo,data`).catch(()=>[]),
+      sbSelect(sbUrl,sbKey,'treinamentos_nsp',`hospital_id=eq.${h.id}&select=subnucleo,tipo,data,link_gdrive`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'nsp_usuarios',`hospital_id=eq.${h.id}&perfil=eq.membro_nsp&ativo=eq.true&select=subnucleo,ultimo_acesso`).catch(()=>[]),
       carregarDecisoesPDCA(sbUrl,sbKey,h.id),
     ]).then(([notifs,prots,dsm,mens,treins,usuarios,decPDCA])=>{

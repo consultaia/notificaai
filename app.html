@@ -902,7 +902,7 @@ async function carregarProntidao(sbUrl,sbKey,h){
     q('treinamentos_nsp',`hospital_id=eq.${h.id}&data=gte.${atras(370)}&select=*`),
     q('indicadores_dsm',`hospital_id=eq.${h.id}&mes=gte.${atras(400)}&select=mes`),
     q('semestres_dsm',`hospital_id=eq.${h.id}&order=ano.desc,semestre.desc&limit=4&select=*`),
-    q('notifications',`hospital_id=eq.${h.id}&is_test=neq.true&created_at=gte.${atras(370)}&select=id,notification_type,gravidade,patient_outcome,event_subtype,rca_gerado,notivisa_enviado,created_at,event_date`),
+    q('notifications',`hospital_id=eq.${h.id}&is_test=neq.true&created_at=gte.${atras(370)}&select=id,hospital_id,notification_type,gravidade,patient_outcome,event_subtype,rca_gerado,notivisa_enviado,created_at,event_date`),
     q('plano_acoes',`hospital_id=eq.${h.id}&select=id,status,prazo,concluido_em,efetividade_verificada`),
     q('saq_respostas',`hospital_id=eq.${h.id}&created_at=gte.${atras(730)}&select=id`),
   ]);
@@ -6112,11 +6112,11 @@ function GestorPendenciasSubnucleos({sbUrl,sbKey,hospital,onAbrirSub,showToast})
     setCarregando(true);
     const mIni=faixa.ini.slice(0,7), mFim=faixa.fim.slice(0,7);
     Promise.all([
-      sbSelect(sbUrl,sbKey,'notifications',`hospital_id=eq.${h.id}&is_test=neq.true&notification_type=in.(seguranca_paciente,ccih)&select=id,notification_type,patient_outcome,gravidade,event_subtype,occurrence_subtype,infection_topography,rca_gerado,is_test,event_date,created_at&limit=5000`).catch(()=>[]),
+      sbSelect(sbUrl,sbKey,'notifications',`hospital_id=eq.${h.id}&is_test=neq.true&notification_type=in.(seguranca_paciente,ccih)&select=id,hospital_id,notification_type,patient_outcome,gravidade,event_subtype,occurrence_subtype,infection_topography,rca_gerado,is_test,event_date,created_at&limit=5000`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'protocolos',`hospital_id=eq.${h.id}&select=nome,aprovado_em,proxima_revisao`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'indicadores_dsm',`hospital_id=eq.${h.id}&mes=gte.${faixa.ini}&mes=lte.${faixa.fim}&select=*`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'indicadores_mensais',`hospital_id=eq.${h.id}&mes_ref=gte.${mIni}&mes_ref=lte.${mFim}&select=mes_ref,pd_setores`).catch(()=>[]),
-      sbSelect(sbUrl,sbKey,'treinamentos_nsp',`hospital_id=eq.${h.id}&select=subnucleo,tipo,data`).catch(()=>[]),
+      sbSelect(sbUrl,sbKey,'treinamentos_nsp',`hospital_id=eq.${h.id}&select=subnucleo,tipo,data,link_gdrive`).catch(()=>[]),
       sbSelect(sbUrl,sbKey,'nsp_usuarios',`hospital_id=eq.${h.id}&perfil=eq.membro_nsp&ativo=eq.true&select=subnucleo,ultimo_acesso`).catch(()=>[]),
       carregarDecisoesPDCA(sbUrl,sbKey,h.id),
     ]).then(([notifs,prots,dsm,mens,treins,usuarios,decPDCA])=>{
@@ -6753,52 +6753,25 @@ function NotificarView({sbUrl,sbKey,webhookUrl,testMode,showToast,hospital,nspEm
     avancar({...dados},'desfecho',['paciente','familiar','anonimo'].includes(dados.notifier_type)?'Como o paciente ficou depois do ocorrido?':'Qual foi o desfecho para o paciente?');
   };
 
-  const gerarResumo=async(d)=>{
-    setDados(d);setStep('resumo');setLoading(true);
-    const ctx=[
-      `Tipo: ${d.notification_type}`,
-      d.event_subtype?`Evento: ${d.event_subtype}`:'',
+  // A confirmacao mostra exatamente o que o notificador escreveu: a IA nao reescreve o relato
+  // (antes um resumo por IA podia mudar datas e detalhes do caso).
+  const gerarResumo=(d)=>{
+    setDados(d);setStep('resumo');
+    const linhas=[
+      d.event_subtype?`Tipo: ${d.event_subtype}`:'',
       d.sector?`Setor: ${d.sector}`:'',
-      d.event_date?`Data: ${new Date(d.event_date+'T12:00:00').toLocaleDateString('pt-BR')} (${d.shift||''})` :'',
-      d.description?`Descrição: ${d.description}`:'',
-      d.measures_taken?`Medidas: ${d.measures_taken}`:'',
+      d.event_date?`Data: ${new Date(d.event_date+'T12:00:00').toLocaleDateString('pt-BR')}${d.shift?' ('+d.shift+')':''}`:'',
       d.patient_nip?`NIP: ${d.patient_nip}`:'',
-d.patient_name?`Paciente: ${d.patient_name}`:'',
-d.patient_age?`Idade: ${d.patient_age} anos`:'',
-      d.patient_age_range?`Idade: ${d.patient_age_range}`:'',
+      d.patient_name?`Paciente: ${d.patient_name}`:'',
+      d.patient_age!==undefined&&d.patient_age!==null?`Idade: ${d.patient_age}`:'',
       d.patient_sex?`Sexo: ${d.patient_sex}`:'',
-      d.motivo_internacao?`Motivo internacao: ${d.motivo_internacao}`:'',
       d.patient_outcome?`Desfecho: ${d.patient_outcome}`:'',
-      d.was_preventable!==undefined?`Evitável: ${d.was_preventable?'Sim':'Não'}` :'',
-    ].filter(Boolean).join(', ');
-    try{
-      const resumo=await callWorker(
-        [{role:'user',content:`Faça um resumo técnico objetivo em 3-4 linhas desta notificação hospitalar, em português. Inclua os dados mais relevantes: ${ctx}`}],
-        'Você é assistente do NSP. Resuma de forma objetiva e técnica. Máximo 4 linhas. Não faça perguntas.'
-      );
-      addMsg('assistant',`**Resumo da notificação:**\n\n${resumo}\n\nAs informações estão corretas?`);
-      setDados({...d,ai_summary:resumo});
-    }catch(e){
-      // IA fora do ar: montamos o resumo com os proprios dados informados, em linguagem
-      // clara. A notificacao segue normalmente — o que importa e o registro chegar ao NSP.
-      const linhas=[
-        d.event_subtype?`Tipo: ${d.event_subtype}`:'',
-        d.sector?`Setor: ${d.sector}`:'',
-        d.event_date?`Data: ${new Date(d.event_date+'T12:00:00').toLocaleDateString('pt-BR')}${d.shift?' ('+d.shift+')':''}`:'',
-        d.patient_nip?`NIP: ${d.patient_nip}`:'',
-        d.patient_name?`Paciente: ${d.patient_name}`:'',
-        d.patient_age?`Idade: ${d.patient_age}`:'',
-        d.patient_sex?`Sexo: ${d.patient_sex}`:'',
-        d.patient_outcome?`Desfecho: ${d.patient_outcome}`:'',
-        d.was_preventable!==undefined&&d.was_preventable!==null?`Evitável: ${d.was_preventable===true?'sim':d.was_preventable===false?'não':'não sei'}`:'',
-        d.description?`Relato: ${d.description}`:'',
-        d.measures_taken?`Medidas tomadas: ${d.measures_taken}`:'',
-      ].filter(Boolean);
-      const resumoLocal=linhas.join('\n');
-      addMsg('assistant',`**Resumo da notificação:**\n\n${resumoLocal}\n\n_O resumo automático está indisponível no momento, mas sua notificação será registrada normalmente._\n\nAs informações estão corretas?`);
-      setDados({...d,ai_summary:resumoLocal});
-    }
-    setLoading(false);
+      d.was_preventable!==undefined&&d.was_preventable!==null?`Evitável: ${d.was_preventable===true?'sim':d.was_preventable===false?'não':'não sei'}`:'',
+      d.description?`Relato: ${d.description}`:'',
+      d.measures_taken?`Medidas tomadas: ${d.measures_taken}`:'',
+    ].filter(Boolean);
+    addMsg('assistant',`**Confira sua notificação:**\n\n${linhas.join('\n')}\n\nAs informações estão corretas?`);
+    setDados({...d,ai_summary:null});
   };
 
   const confirmar=async()=>{
@@ -6852,7 +6825,7 @@ d.patient_age?`Idade: ${d.patient_age} anos`:'',
             let copiaEmail=null;
             try{const cp=await sbSelect(sbUrl,sbKey,'setor_emails',`hospital_id=eq.${h.id}&setor=eq.${COPIA_NOTIFICACOES}&select=email&limit=1`);if(cp&&cp[0]&&cp[0].email)copiaEmail=cp[0].email;}catch(e){}
             // e-mail principal: o cadastrado no banco para esta instituicao; o do aparelho so vale para o HNSA (padrao)
-            let emailNSP=h.id==='hnsa'?nspEmail:null;
+            let emailNSP=h.id==='hnsa'?(nspEmail||'hnsa.nsp@marinha.mil.br'):null;
             try{const ep=await sbSelect(sbUrl,sbKey,'setor_emails',`hospital_id=eq.${h.id}&setor=eq.${EMAIL_NSP_CHAVE}&select=email&limit=1`);if(ep&&ep[0]&&ep[0].email)emailNSP=ep[0].email;}catch(e){}
             // Tentar rota /email do Worker (substitui n8n)
             const emailUrl=WORKER_URL.replace(/\/+$/,'')+'/email';
@@ -10734,7 +10707,7 @@ function NotificaAI() {
         const c=r?.value?JSON.parse(r.value):HNSA;
         setSbUrl(c.url||HNSA.url);setSbKey(c.key||HNSA.key);
         if(window.NAI_DEMO){setWebhookUrl('');setNspEmail('nsp@hospital-demonstracao.exemplo');}
-        else{setWebhookUrl(c.webhook||HNSA.webhook);setNspEmail(c.email||'');}
+        else{setWebhookUrl(c.webhook||HNSA.webhook);setNspEmail(c.email||HNSA.email);}
         setTestMode(c.testMode!==undefined?c.testMode:true);
         const hId=getHospitalIdFromUrl()||'hnsa';
         const h=await loadHospital(c.url||HNSA.url,c.key||HNSA.key,hId);
